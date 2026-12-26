@@ -1,5 +1,6 @@
 from flask import Blueprint, render_template, session, redirect, url_for, request, flash, jsonify
 from flask_login import login_user, logout_user, login_required, current_user
+from sqlalchemy import func
 from app.models import Product, User, Order
 from app import db
 from app.faq import get_answer
@@ -70,14 +71,17 @@ def index():
 
 @main.route('/products')
 def products():
-    category = request.args.get('category')
-    # No category chosen (or an unknown one): show the category picker only
-    if category not in CATEGORIES:
+    category = (request.args.get('category') or '').strip()
+    # Match the category name ignoring case and extra spaces
+    match = next((c for c in CATEGORIES if c.lower() == category.lower()), None)
+    if not match:
         return render_template('products.html', products=None,
                                categories=CATEGORIES, active=None)
-    items = Product.query.filter_by(category=category).all()
+    items = Product.query.filter(
+        func.lower(func.trim(Product.category)) == match.lower()
+    ).all()
     return render_template('products.html', products=items,
-                           categories=CATEGORIES, active=category)
+                           categories=CATEGORIES, active=match)
 
 @main.route('/product/<int:product_id>')
 def product_detail(product_id):
