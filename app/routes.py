@@ -71,17 +71,55 @@ def index():
 
 @main.route('/products')
 def products():
-    category = (request.args.get('category') or '').strip()
-    # Match the category name ignoring case and extra spaces
+    raw_category = request.args.get('category')
+    category = (raw_category or '').strip()
     match = next((c for c in CATEGORIES if c.lower() == category.lower()), None)
+
+    current_app.logger.info(
+        'PRODUCTS route: raw=%r stripped=%r matched=%r',
+        raw_category, category, match
+    )
+
     if not match:
+        current_app.logger.warning('PRODUCTS route: no matching category for %r', raw_category)
         return render_template('products.html', products=None,
                                categories=CATEGORIES, active=None)
+
     items = Product.query.filter(
         func.lower(func.trim(Product.category)) == match.lower()
     ).all()
+
+    current_app.logger.info(
+        'PRODUCTS route: found %d product(s) for %r: %s',
+        len(items), match, [(p.id, p.name, repr(p.category)) for p in items]
+    )
+
     return render_template('products.html', products=items,
                            categories=CATEGORIES, active=match)
+
+@main.route('/products_debug')
+def products_debug():
+    raw_category = request.args.get('category')
+    category = (raw_category or '').strip()
+    match = next((c for c in CATEGORIES if c.lower() == category.lower()), None)
+
+    all_rows = db.session.execute(text(
+        "SELECT id, name, '[' || category || ']' AS repr_cat FROM product"
+    )).fetchall()
+
+    found = []
+    if match:
+        found = Product.query.filter(
+            func.lower(func.trim(Product.category)) == match.lower()
+        ).all()
+
+    return jsonify({
+        'raw_category_param': raw_category,
+        'stripped': category,
+        'matched_category': match,
+        'products_found': [{'id': p.id, 'name': p.name, 'category': p.category} for p in found],
+        'all_products_with_category_brackets': [[r[0], r[1], r[2]] for r in all_rows],
+    })
 
 @main.route('/product/<int:product_id>')
 def product_detail(product_id):
@@ -138,21 +176,6 @@ def remove_from_cart(product_id):
     cart.pop(str(product_id), None)
     session['cart'] = cart
     return redirect(url_for('main.cart'))
-
-# ─── TEMPORARY DEBUG ROUTE (remove after testing) ────────
-
-@main.route('/debug_db')
-def debug_db():
-    uri = current_app.config['SQLALCHEMY_DATABASE_URI']
-    host = uri.split('@')[-1] if '@' in uri else 'no host'
-    rows = db.session.execute(
-        text('SELECT category, count(*) FROM product GROUP BY category')
-    ).fetchall()
-    return jsonify({
-        'database_host': host,
-        'total_products': Product.query.count(),
-        'by_category': [[r[0], r[1]] for r in rows],
-    })
 
 # ─── PAYMENT ROUTES ──────────────────────────────────────
 
