@@ -3,11 +3,12 @@ from sqlalchemy import text, inspect
 
 app = create_app()
 
+
 def migrate():
     with app.app_context():
         inspector = inspect(db.engine)
 
-        # ── Order table columns ──
+        # ── Order table: add any missing columns ──
         order_columns = [col['name'] for col in inspector.get_columns('order')]
         order_cols = {
             'tx_hash': "VARCHAR(200) DEFAULT ''",
@@ -27,7 +28,7 @@ def migrate():
                     conn.commit()
                     print(f'Added {col} column to order')
 
-        # ── Product table columns ──
+        # ── Product table: add any missing columns ──
         product_columns = [col['name'] for col in inspector.get_columns('product')]
         with db.engine.connect() as conn:
             if 'images' not in product_columns:
@@ -35,7 +36,28 @@ def migrate():
                 conn.commit()
                 print('Added images column to product')
 
+        # ── Widen any text column that is still length-limited ──
+        # Long values (image URL lists, descriptions, addresses) need TEXT.
+        widen_targets = {
+            'product': ['images', 'description', 'name', 'category'],
+            'order': ['items', 'address', 'tx_hash', 'full_name', 'phone'],
+        }
+        with db.engine.connect() as conn:
+            for table, cols in widen_targets.items():
+                existing = {c['name']: c for c in inspector.get_columns(table)}
+                for col in cols:
+                    if col not in existing:
+                        continue
+                    if existing[col]['type'].__class__.__name__ in ('VARCHAR', 'String') \
+                            and col in ('images', 'description', 'items', 'address'):
+                        conn.execute(text(
+                            f'ALTER TABLE "{table}" ALTER COLUMN {col} TYPE TEXT'
+                        ))
+                        conn.commit()
+                        print(f'Widened {table}.{col} to TEXT')
+
         print('Migration complete!')
+
 
 migrate()
 
