@@ -1,6 +1,6 @@
-from flask import Blueprint, render_template, session, redirect, url_for, request, flash, jsonify
+from flask import Blueprint, render_template, session, redirect, url_for, request, flash, jsonify, current_app
 from flask_login import login_user, logout_user, login_required, current_user
-from sqlalchemy import func
+from sqlalchemy import func, text
 from app.models import Product, User, Order
 from app import db
 from app.faq import get_answer
@@ -138,6 +138,21 @@ def remove_from_cart(product_id):
     cart.pop(str(product_id), None)
     session['cart'] = cart
     return redirect(url_for('main.cart'))
+
+# ─── TEMPORARY DEBUG ROUTE (remove after testing) ────────
+
+@main.route('/debug_db')
+def debug_db():
+    uri = current_app.config['SQLALCHEMY_DATABASE_URI']
+    host = uri.split('@')[-1] if '@' in uri else 'no host'
+    rows = db.session.execute(
+        text('SELECT category, count(*) FROM product GROUP BY category')
+    ).fetchall()
+    return jsonify({
+        'database_host': host,
+        'total_products': Product.query.count(),
+        'by_category': [[r[0], r[1]] for r in rows],
+    })
 
 # ─── PAYMENT ROUTES ──────────────────────────────────────
 
